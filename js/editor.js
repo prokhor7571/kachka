@@ -2,6 +2,7 @@ import { GROUPS } from './exercises.js';
 import { fmt, fmtDuration, lastSets, parseNum, parseReps, plateText, platesFor, readyForMore, recordsIn, repsText, suggest } from './logic.js';
 import { allExercises, exercise, kindOf, newId, save, store, targetOf } from './store.js';
 import { ask, esc, icon, sheet, toast } from './ui.js';
+import { hasDemo, openDemo } from './demo-view.js';
 
 export const newSet = () => ({ w: null, r: null, warm: false, done: false, doneAt: null });
 const show = (n) => (n == null ? '' : fmt(n).replace(/\s/g, ''));
@@ -49,7 +50,7 @@ export function workoutEditor({ get, changed, render, onCheck, live }) {
     return `<section class="card exercise ${ex.kind}" data-item="${i}">
       <header><h3>${esc(ex.name)}</h3>
         <button class="round" data-act="itemMenu" data-key="m${i}" aria-label="Действия: ${esc(ex.name)}">${icon('more')}</button></header>
-      ${goal ? `<p class="goal">${goal}</p>` : ''}
+      ${goal || hasDemo(ex.id) ? `<div class="goal"><span>${goal}</span>${hasDemo(ex.id) ? `<button class="demo-link" data-act="demo" data-key="v${i}" aria-label="Техника: ${esc(ex.name)}">${icon('play')} Техника</button>` : ''}</div>` : ''}
       ${live && ex.kind === 'weight' && readyForMore(target, prev) ? '<p class="more">В прошлый раз взят верх диапазона во всех подходах. Добавь 1–2,5 кг.</p>' : ''}
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${ex.bar ? `<div class="plates">${platesHtml(currentWeight(item, prev))}</div>` : ''}
@@ -108,6 +109,7 @@ export function workoutEditor({ get, changed, render, onCheck, live }) {
       onCheck?.(targetOf(wk, item.exId)?.rest);
       update();
     },
+    demo(el) { openDemo(at(el).item.exId); },
     addSet(el) { at(el).item.sets.push(newSet()); update(); },
     setMenu(el) {
       const { item, set, s } = at(el);
@@ -212,6 +214,7 @@ export function editProgram(source, done) {
     <label class="field">Название<input data-input="name" data-key="name" maxlength="60" value="${esc(p.name)}" placeholder="Например: День ног" autocomplete="off"></label>
     <div class="rows">${p.items.map((it, i) => `<div class="prow" data-item="${i}">
       <span class="grow">${esc(exercise(it.exId).name)}</span>
+      ${hasDemo(it.exId) ? `<button class="round" data-act="demo" data-key="v${i}" aria-label="Техника: ${esc(exercise(it.exId).name)}">${icon('play')}</button>` : ''}
       <button class="round" data-act="up" data-key="u${i}" aria-label="Выше" ${i ? '' : 'disabled'}>${icon('up')}</button>
       <button class="round" data-act="del" data-key="d${i}" aria-label="Убрать">${icon('close')}</button>
       <div class="stepper"><button class="round" data-act="less" data-key="l${i}" aria-label="Меньше подходов" ${it.sets > 1 ? '' : 'disabled'}>${icon('minus')}</button>
@@ -226,6 +229,7 @@ export function editProgram(source, done) {
     <div class="sticky"><button class="btn primary" data-act="save">Сохранить</button></div>`, {
     name(el) { p.name = el.value; },
     note(el) { p.note = el.value; },
+    demo(el) { openDemo(p.items[idx(el)].exId); },
     reps(el) {
       const reps = parseReps(el.value);
       if (el.value.trim() && !reps) toast('Повторы пиши так: 8–10 или 10');

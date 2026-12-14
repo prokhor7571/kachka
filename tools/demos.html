@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- Просмотр всех анимаций сразу: http://localhost:5173/tools/demos.html?only=bench,hack&dark&w=360 -->
+<html lang="ru"><meta charset="utf-8"><title>Анимации</title>
+<style>body{margin:8px;font:13px system-ui;background:#fff;color:#222}body.dark{background:#1a1f23;color:#eee}section{display:inline-block;vertical-align:top;margin:0 10px 10px 0}canvas{display:inline-block;border:1px solid #8884}</style>
+<body><script type="module">
+import { DEMOS, drawDemo } from '../js/demos.js';
+const q = new URLSearchParams(location.search), w = Number(q.get('w')) || 360, dark = q.has('dark');
+document.body.classList.toggle('dark', dark);
+for (const id of (q.get('only') || Object.keys(DEMOS).join()).split(',')) {
+  const s = document.createElement('section'), d = DEMOS[id];
+  s.innerHTML = `<div>${id}</div>`;
+  document.body.append(s);
+  for (const k of (q.get('k') || '0,1').split(',').map(Number)) {
+    const c = document.createElement('canvas');
+    c.width = w * 2; c.height = Math.round((w * 2 * d.box[3]) / d.box[2]); c.style.width = w + 'px';
+    s.append(c);
+    drawDemo(c, d, k, dark);
+  }
+}
+</script></body></html>

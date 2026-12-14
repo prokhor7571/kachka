@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { EXERCISES, GROUPS, SEEDS, STARTER_PROGRAMS } from '../js/exercises.js';
 import * as L from '../js/logic.js';
+import { cycle, DEMOS, moment, MUSCLES } from '../js/demos.js';
 import { stamped } from '../tools/stamp.mjs';
 
 const H = 3600e3, DAY = 24 * H, T = new Date(2026, 0, 5, 18).getTime();
@@ -117,6 +118,26 @@ test('справочник упражнений цел', () => {
   assert.equal(new Set(ids).size, ids.length);
   for (const p of [...STARTER_PROGRAMS, ...SEEDS.flatMap((s) => s.programs)]) for (const i of p.items) assert.ok(ids.includes(i.exId), i.exId);
   for (const id of SEEDS.flatMap((s) => Object.keys(s.tips))) assert.ok(ids.includes(id), id);
+});
+
+test('анимации: есть для всей программы, мышцы названы, суставы не разрываются', () => {
+  for (const s of SEEDS) for (const p of s.programs) for (const i of p.items) assert.ok(DEMOS[i.exId], i.exId);
+  const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const [id, d] of Object.entries(DEMOS)) {
+    assert.ok(EXERCISES.some((e) => e.id === id), id);
+    for (const m of [...d.primary, ...d.secondary]) assert.ok(MUSCLES[m], `${id}: ${m}`);
+    let before = null;
+    for (let n = 0; n <= 40; n++) {
+      const J = d.pose(n / 40);
+      for (const [a, b, max] of [['shoulder', 'elbow', 31], ['elbow', 'wrist', 26.5], ['hip', 'knee', 43], ['knee', 'ankle', 42]]) {
+        if (!J[a] || !J[b] || d.view !== 'side' && a !== 'shoulder' && a !== 'elbow') continue;
+        assert.ok(gap(J[a], J[b]) <= max, `${id} k=${n / 40}: ${a}-${b} ${gap(J[a], J[b]).toFixed(1)}`);
+      }
+      if (before) for (const key of ['elbow', 'wrist', 'knee', 'hip']) if (J[key]) assert.ok(gap(J[key], before[key]) < 6, `${id}: рывок ${key} при k=${n / 40}`);
+      before = J;
+    }
+    assert.ok(moment(d, 0).k === 0 && moment(d, d.phases[0][0] + 0.1).k === 1 && moment(d, cycle(d) - 0.01).k === 0, id);
+  }
 });
 
 test('sw.js соответствует файлам (иначе запусти npm run stamp)', () => {
