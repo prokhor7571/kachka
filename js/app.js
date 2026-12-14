@@ -1,7 +1,7 @@
-import { GROUPS } from './exercises.js';
+import { GROUPS, SEEDS } from './exercises.js';
 import * as L from './logic.js';
 import { cleanData, fmt, plural } from './logic.js';
-import { exercise, isOurKey, kindOf, load, newId, onSaveError, save, saveActive, store } from './store.js';
+import { exercise, isOurKey, kindOf, load, newId, onSaveError, save, saveActive, store, targetOf } from './store.js';
 import { ask, esc, icon, mount, sheet, toast } from './ui.js';
 import { editProgram, newSet, setText, workoutEditor } from './editor.js';
 import { keepAwake, shiftRest, startRest, stopRest, tick, unlockAudio } from './rest.js';
@@ -12,6 +12,7 @@ const tabs = document.getElementById('tabs');
 const restBox = document.getElementById('rest');
 const DAY = 864e5;
 let tab = 'gym';
+let memoOpen = false;
 
 onSaveError(() => toast('Не удалось сохранить: на телефоне нет места. Сделай резервную копию.'));
 load();
@@ -38,7 +39,7 @@ const editor = workoutEditor({
   changed: saveActive,
   render: () => render(),
   live: true,
-  onCheck() { unlockAudio(); startRest(); tick(restBox); },
+  onCheck(rest) { unlockAudio(); startRest(rest); tick(restBox); },
 });
 
 function startWorkout(name, items, programId = null) {
@@ -80,8 +81,10 @@ const screens = {
   gym() {
     const wk = store.active;
     if (wk) {
+      const note = store.data.programs.find((p) => p.id === wk.programId)?.note;
       return `<header class="top live"><div><h1>${esc(wk.name)}</h1><p><time id="elapsed"></time></p></div>
           <button class="btn primary small" data-act="finish">Завершить</button></header>
+        ${note ? `<details class="card memo" ${memoOpen ? 'open' : ''}><summary>Как заниматься</summary><p>${esc(note)}</p></details>` : ''}
         ${editor.html()}<button class="btn danger quiet" data-act="discard">Отменить тренировку</button>`;
     }
     const programs = store.data.programs.map((p) => {
@@ -219,7 +222,7 @@ function openWorkout(id) {
     toProgram() {
       const wk = find();
       s.close();
-      editProgram({ id: newId(), name: wk.name, items: wk.items.map((i) => ({ exId: i.exId, sets: Math.min(20, L.workSets(i).length || 1) })) },
+      editProgram({ id: newId(), name: wk.name, note: '', items: wk.items.map((i) => ({ exId: i.exId, sets: Math.min(20, L.workSets(i).length || 1), reps: targetOf(wk, i.exId)?.reps ?? null, rest: targetOf(wk, i.exId)?.rest ?? null })) },
         () => { go('gym'); toast('Программа сохранена'); });
     },
     async del() {
@@ -280,6 +283,7 @@ async function restore(file, close) {
   let data = null;
   try { data = cleanData(JSON.parse(await file.text()), GROUPS); } catch {}
   if (!data) return toast('Это не копия «Качки». Нужен файл kachka-….json');
+  L.applySeeds(data, SEEDS);
   const word = (x) => `${x} ${plural(x, 'тренировка', 'тренировки', 'тренировок')}`;
   const now = store.data.workouts.length;
   if (!(await ask('Заменить данные?', `В копии ${word(data.workouts.length)}, сейчас на телефоне ${word(now)}. Всё, что есть сейчас, заменится данными из копии.`, 'Заменить', { danger: now > 0 }))) return;
@@ -398,6 +402,7 @@ restBox.addEventListener('click', (ev) => {
 setInterval(() => { elapsed(); tick(restBox); }, 500);
 document.addEventListener('visibilitychange', () => { keepAwake(); elapsed(); tick(restBox); });
 addEventListener('resize', drawChart);
+main.addEventListener('toggle', (ev) => { if (ev.target.matches('.memo')) memoOpen = ev.target.open; }, true);
 addEventListener('storage', (ev) => { if (isOurKey(ev.key)) { load(); render(); } });
 
 keepAwake(!!store.active);

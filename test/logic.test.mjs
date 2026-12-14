@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { EXERCISES, GROUPS, STARTER_PROGRAMS } from '../js/exercises.js';
+import { EXERCISES, GROUPS, SEEDS, STARTER_PROGRAMS } from '../js/exercises.js';
 import * as L from '../js/logic.js';
 import { stamped } from '../tools/stamp.mjs';
 
@@ -82,10 +82,41 @@ test('копия переживает сохранение и загрузку, 
   assert.equal(dirty.custom[0].group, 'core');
 });
 
+test('диапазон повторов', () => {
+  assert.deepEqual(['8–10', '8-10', ' 30 — 45 ', '10'].map(L.parseReps), [[8, 10], [8, 10], [30, 45], [10, 10]]);
+  for (const bad of ['', '10-8', '0', 'много', '8-10-12', null]) assert.equal(L.parseReps(bad), null);
+  assert.equal(L.repsText([8, 10]), '8–10');
+  assert.equal(L.repsText([10, 10]), '10');
+});
+
+test('пора прибавлять вес', () => {
+  const target = { sets: 3, reps: [8, 10] };
+  assert.equal(L.readyForMore(target, [set(40, 5, { warm: true }), set(80, 10), set(80, 11), set(80, 10)]), true);
+  assert.equal(L.readyForMore(target, [set(80, 10), set(80, 10), set(80, 9)]), false);
+  assert.equal(L.readyForMore(target, [set(80, 10)]), false);
+  assert.equal(L.readyForMore(target, []), false);
+  assert.equal(L.readyForMore(undefined, [set(80, 10), set(80, 10)]), false);
+});
+
+test('новая программа добавляется к старым данным один раз и ничего не портит', () => {
+  const old = L.cleanData({ workouts: [wk('a', T, [set(80, 8)])], programs: STARTER_PROGRAMS, notes: { bench: 'узко' } }, GROUPS);
+  assert.equal(L.applySeeds(old, SEEDS), true);
+  assert.equal(old.workouts.length, 1);
+  assert.deepEqual(old.programs.slice(0, 3).map((p) => p.id), ['fullbody-a', 'fullbody-b', 'fullbody-c']);
+  assert.equal(old.programs.length, 6);
+  assert.ok(old.notes.bench.startsWith('узко\nЛопатки'));
+  const data = L.cleanData(JSON.parse(JSON.stringify(old)), GROUPS);
+  assert.deepEqual(data, old);
+  data.programs = [];
+  assert.equal(L.applySeeds(data, SEEDS), false);
+  assert.equal(data.programs.length, 0);
+});
+
 test('справочник упражнений цел', () => {
   const ids = EXERCISES.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length);
-  for (const p of STARTER_PROGRAMS) for (const i of p.items) assert.ok(ids.includes(i.exId), i.exId);
+  for (const p of [...STARTER_PROGRAMS, ...SEEDS.flatMap((s) => s.programs)]) for (const i of p.items) assert.ok(ids.includes(i.exId), i.exId);
+  for (const id of SEEDS.flatMap((s) => Object.keys(s.tips))) assert.ok(ids.includes(id), id);
 });
 
 test('sw.js соответствует файлам (иначе запусти npm run stamp)', () => {

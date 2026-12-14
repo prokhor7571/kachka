@@ -1,6 +1,6 @@
 import { GROUPS } from './exercises.js';
-import { fmt, lastSets, parseNum, plateText, platesFor, recordsIn, suggest } from './logic.js';
-import { allExercises, exercise, kindOf, newId, save, store } from './store.js';
+import { fmt, fmtDuration, lastSets, parseNum, parseReps, plateText, platesFor, readyForMore, recordsIn, repsText, suggest } from './logic.js';
+import { allExercises, exercise, kindOf, newId, save, store, targetOf } from './store.js';
 import { ask, esc, icon, sheet, toast } from './ui.js';
 
 export const newSet = () => ({ w: null, r: null, warm: false, done: false, doneAt: null });
@@ -41,13 +41,16 @@ export function workoutEditor({ get, changed, render, onCheck, live }) {
 
   const itemHtml = (wk, item, i, records) => {
     const ex = exercise(item.exId), prev = previous(wk, item.exId);
-    const note = store.data.notes[item.exId];
+    const note = store.data.notes[item.exId], target = targetOf(wk, item.exId);
+    const goal = [target?.reps && `${target.sets} × ${repsText(target.reps)}${ex.kind === 'time' ? ' с' : ''}`, target?.rest && `отдых ${fmtDuration(target.rest * 1000)}`].filter(Boolean).join(', ');
     const second = ex.kind === 'time' ? 'Секунды' : 'Повторы';
     const first = ex.kind === 'weight' ? 'Вес, кг' : '+ Вес, кг';
     let n = 0;
     return `<section class="card exercise ${ex.kind}" data-item="${i}">
       <header><h3>${esc(ex.name)}</h3>
         <button class="round" data-act="itemMenu" data-key="m${i}" aria-label="Действия: ${esc(ex.name)}">${icon('more')}</button></header>
+      ${goal ? `<p class="goal">${goal}</p>` : ''}
+      ${live && ex.kind === 'weight' && readyForMore(target, prev) ? '<p class="more">В прошлый раз взят верх диапазона во всех подходах. Добавь 1–2,5 кг.</p>' : ''}
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${ex.bar ? `<div class="plates">${platesHtml(currentWeight(item, prev))}</div>` : ''}
       <div class="set head" aria-hidden="true"><span></span><span>Было</span>${ex.kind === 'time' ? '' : `<span>${first}</span>`}<span>${second}</span><span></span></div>
@@ -102,7 +105,7 @@ export function workoutEditor({ get, changed, render, onCheck, live }) {
       }
       Object.assign(set, { w: kind === 'time' ? null : w, r, done: true, doneAt: live ? Date.now() : wk.finishedAt });
       if (document.activeElement?.matches('input')) document.activeElement.blur(); // убрать клавиатуру
-      onCheck?.(set);
+      onCheck?.(targetOf(wk, item.exId)?.rest);
       update();
     },
     addSet(el) { at(el).item.sets.push(newSet()); update(); },
@@ -120,7 +123,7 @@ export function workoutEditor({ get, changed, render, onCheck, live }) {
       const { wk, item, i } = at(el), ex = exercise(item.exId);
       const move = (d) => () => { wk.items.splice(i, 1); wk.items.splice(i + d, 0, item); menu.close(); update(); };
       const menu = sheet(ex.name, () => `<label class="field">Заметка к упражнению
-            <textarea data-input="note" rows="2" maxlength="300" placeholder="Например: сиденье на 4, хват узкий">${esc(store.data.notes[ex.id])}</textarea></label>
+            <textarea data-input="note" rows="2" maxlength="600" placeholder="Например: сиденье на 4, хват узкий">${esc(store.data.notes[ex.id])}</textarea></label>
           <div class="stack">
           ${i > 0 ? `<button class="btn" data-act="up">${icon('up')} Выше</button>` : ''}
           ${i < wk.items.length - 1 ? `<button class="btn" data-act="down">${icon('down')} Ниже</button>` : ''}
@@ -202,7 +205,7 @@ function createExercise(name, group, done) {
 
 // ---- программа ----
 export function editProgram(source, done) {
-  const p = source ? structuredClone(source) : { id: newId(), name: '', items: [] };
+  const p = source ? structuredClone(source) : { id: newId(), name: '', note: '', items: [] };
   const exists = store.data.programs.some((x) => x.id === p.id);
   const idx = (el) => Number(el.closest('[data-item]').dataset.item);
   const s = sheet(exists ? 'Программа' : 'Новая программа', () => `
@@ -214,16 +217,27 @@ export function editProgram(source, done) {
       <div class="stepper"><button class="round" data-act="less" data-key="l${i}" aria-label="Меньше подходов" ${it.sets > 1 ? '' : 'disabled'}>${icon('minus')}</button>
         <span>Подходов: <b>${it.sets}</b></span>
         <button class="round" data-act="plus" data-key="p${i}" aria-label="Больше подходов" ${it.sets < 20 ? '' : 'disabled'}>${icon('plus')}</button></div>
+      <div class="goals"><label class="field">${exercise(it.exId).kind === 'time' ? 'Секунды' : 'Повторы'}<input data-change="reps" data-key="r${i}" value="${repsText(it.reps)}" placeholder="8–10" maxlength="9" autocomplete="off"></label>
+        <label class="field">Отдых<select data-change="rest" data-key="t${i}"><option value="">Как в настройках</option>${[...new Set([45, 60, 90, 120, 150, 180, 240, 300, ...(it.rest ? [it.rest] : [])])].sort((a, b) => a - b).map((v) => `<option value="${v}" ${v === it.rest ? 'selected' : ''}>${fmtDuration(v * 1000)}</option>`).join('')}</select></label></div>
     </div>`).join('') || '<p class="empty">Добавь упражнения, и программа будет готова.</p>'}</div>
     <button class="btn" data-act="add">${icon('plus')} Добавить упражнение</button>
+    <label class="field">Памятка<textarea data-input="note" data-key="note" rows="3" maxlength="1500" placeholder="Покажется во время тренировки">${esc(p.note)}</textarea></label>
     ${exists ? '<button class="btn danger" data-act="remove">Удалить программу</button>' : ''}
     <div class="sticky"><button class="btn primary" data-act="save">Сохранить</button></div>`, {
     name(el) { p.name = el.value; },
+    note(el) { p.note = el.value; },
+    reps(el) {
+      const reps = parseReps(el.value);
+      if (el.value.trim() && !reps) toast('Повторы пиши так: 8–10 или 10');
+      else p.items[idx(el)].reps = reps;
+      el.value = repsText(p.items[idx(el)].reps); // без перерисовки: иначе пропадёт нажатие на «Сохранить»
+    },
+    rest(el) { p.items[idx(el)].rest = Number(el.value) || null; },
     up(el) { const i = idx(el); p.items.splice(i - 1, 0, ...p.items.splice(i, 1)); s.render(); },
     del(el) { p.items.splice(idx(el), 1); s.render(); },
     less(el) { p.items[idx(el)].sets--; s.render(); },
     plus(el) { p.items[idx(el)].sets++; s.render(); },
-    add() { pickExercises((ids) => { p.items.push(...ids.map((exId) => ({ exId, sets: 3 }))); s.render(); }); },
+    add() { pickExercises((ids) => { p.items.push(...ids.map((exId) => ({ exId, sets: 3, reps: null, rest: null }))); s.render(); }); },
     async remove() {
       if (!(await ask('Удалить программу?', 'Записанные тренировки останутся в истории.', 'Удалить', { danger: true }))) return;
       store.data.programs = store.data.programs.filter((x) => x.id !== p.id);
@@ -231,6 +245,7 @@ export function editProgram(source, done) {
     },
     save() {
       p.name = p.name.trim();
+      p.note = p.note.trim();
       if (!p.name) return toast('Впиши название программы');
       if (!p.items.length) return toast('Добавь хотя бы одно упражнение');
       const i = store.data.programs.findIndex((x) => x.id === p.id);

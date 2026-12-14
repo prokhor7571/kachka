@@ -1,5 +1,5 @@
-import { EXERCISES, GROUPS, STARTER_PROGRAMS } from './exercises.js';
-import { cleanData, cleanWorkout } from './logic.js';
+import { EXERCISES, GROUPS, SEEDS, STARTER_PROGRAMS } from './exercises.js';
+import { applySeeds, cleanData, cleanWorkout } from './logic.js';
 
 const DATA = 'kachka.data';
 const ACTIVE = 'kachka.active';
@@ -25,6 +25,7 @@ export function load() {
     store.data = fresh();
     store.problem = 'Не удалось прочитать данные. Восстанови их из резервной копии в настройках.';
   }
+  if (applySeeds(store.data, SEEDS)) save();
   try {
     const raw = read(ACTIVE);
     const wk = cleanWorkout(raw);
@@ -51,4 +52,7 @@ export const newId = () => Date.now().toString(36) + Math.random().toString(36).
 export const allExercises = () => [...EXERCISES, ...store.data.custom];
 export const exercise = (id) => allExercises().find((e) => e.id === id)
   || { id, name: 'Неизвестное упражнение', group: 'core', kind: 'weight', bar: false };
+// Цель по упражнению из программы, по которой идёт тренировка
+export const targetOf = (wk, exId) =>
+  store.data.programs.find((p) => p.id === wk.programId)?.items.find((i) => i.exId === exId);
 export const kindOf = (id) => exercise(id).kind;

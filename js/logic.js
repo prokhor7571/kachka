@@ -143,6 +143,38 @@ export function finishWorkout(active, now = Date.now()) {
   };
 }
 
+// «8–10», «8-10» или «10» -> [мин, макс]; пусто или мусор -> null
+export function parseReps(text) {
+  const m = /^(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?$/.exec(String(text ?? '').trim());
+  if (!m) return null;
+  const min = Number(m[1]), max = Number(m[2] ?? m[1]);
+  return min >= 1 && min <= max ? [min, max] : null;
+}
+export const repsText = (reps) => (!reps ? '' : reps[0] === reps[1] ? String(reps[0]) : `${reps[0]}–${reps[1]}`);
+
+// Пора прибавлять вес: в прошлый раз во всех рабочих подходах взята верхняя граница
+export function readyForMore(target, previous) {
+  const work = previous.filter((s) => !s.warm);
+  return !!target?.reps && work.length >= Math.min(2, target.sets) && work.every((s) => s.r >= target.reps[1]);
+}
+
+// Добавляет наборы программ, которых на этом телефоне ещё не было. true, если что-то изменилось
+export function applySeeds(data, seeds) {
+  let changed = false;
+  for (const seed of seeds) {
+    if (data.seeds.includes(seed.id)) continue;
+    const fresh = seed.programs.filter((p) => !data.programs.some((x) => x.id === p.id));
+    data.programs = [...structuredClone(fresh), ...data.programs];
+    for (const [exId, tip] of Object.entries(seed.tips)) {
+      const own = data.notes[exId];
+      if (!own?.includes(tip)) data.notes[exId] = own ? `${own}\n${tip}` : tip;
+    }
+    data.seeds.push(seed.id);
+    changed = true;
+  }
+  return changed;
+}
+
 // ---- проверка данных из хранилища и из файла копии ----
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 const num = (x, min = 0, max = 1e15) => typeof x === 'number' && x >= min && x <= max;
@@ -176,20 +208,25 @@ export function cleanData(raw, groups) {
     v: 1,
     workouts: raw.workouts.map(cleanWorkout).filter(Boolean).sort((a, b) => a.startedAt - b.startedAt),
     programs: arr(raw.programs).filter((p) => str(p.id) && str(p.name)).map((p) => ({
-      id: p.id, name: p.name,
-      items: arr(p.items).filter((i) => str(i.exId)).map((i) => ({ exId: i.exId, sets: num(i.sets, 1, 20) ? Math.round(i.sets) : 3 })),
+      id: p.id, name: p.name, note: str(p.note, 2000) ? p.note : '',
+      items: arr(p.items).filter((i) => str(i.exId)).map((i) => ({
+        exId: i.exId, sets: num(i.sets, 1, 20) ? Math.round(i.sets) : 3,
+        reps: Array.isArray(i.reps) ? parseReps(i.reps.join('-')) : null,
+        rest: num(i.rest, 1, 900) ? i.rest : null,
+      })),
     })),
     custom: arr(raw.custom).filter((c) => str(c.id) && str(c.name)).map((c) => ({
       id: c.id, name: c.name, group: Object.hasOwn(groups, c.group) ? c.group : 'core',
       kind: ['weight', 'body', 'time'].includes(c.kind) ? c.kind : 'weight', bar: !!c.bar,
     })),
-    notes: Object.fromEntries(Object.entries(isObj(raw.notes) ? raw.notes : {}).filter(([, v]) => str(v, 500))),
+    notes: Object.fromEntries(Object.entries(isObj(raw.notes) ? raw.notes : {}).filter(([, v]) => str(v, 1000))),
     body: [...body].map(([date, kg]) => ({ date, kg })).sort((a, b) => (a.date < b.date ? -1 : 1)),
     settings: {
       rest: num(s.rest, 0, 900) ? s.rest : DEFAULT_SETTINGS.rest,
       barKg: num(s.barKg, 0, 50) ? s.barKg : DEFAULT_SETTINGS.barKg,
       sound: s.sound !== false, awake: s.awake !== false,
     },
+    seeds: Array.isArray(raw.seeds) ? raw.seeds.filter((x) => str(x)) : [],
     lastBackup: num(raw.lastBackup) ? raw.lastBackup : 0,
   };
 }

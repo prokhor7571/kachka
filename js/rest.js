@@ -27,8 +27,9 @@ function signal() {
   });
 }
 
-export function startRest() {
-  const sec = store.data.settings.rest;
+// own — отдых из программы; выключенный в настройках таймер он не включает
+export function startRest(own) {
+  const sec = store.data.settings.rest && (own || store.data.settings.rest);
   store.active.rest = sec ? Date.now() + sec * 1000 : null;
 }
 export function shiftRest(sec) {
