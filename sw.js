@@ -1,6 +1,6 @@
 // VERSION и FILES обновляет tools/stamp.mjs: запускай его перед каждой публикацией
-const VERSION = '4432360e0b';
-const FILES = ["./","manifest.webmanifest","css/app.css","js/anatomy.js","js/app.js","js/chart.js","js/demo-view.js","js/demos.js","js/editor.js","js/exercises.js","js/format.js","js/friends.js","js/logic.js","js/rest.js","js/share.js","js/store.js","js/ui.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png"];
+const VERSION = '7bb3d1939d';
+const FILES = ["./","manifest.webmanifest","css/app.css","js/anatomy.js","js/app.js","js/chart.js","js/cloud.js","js/demo-view.js","js/demos.js","js/editor.js","js/exercises.js","js/format.js","js/friends.js","js/logic.js","js/rest.js","js/share.js","js/store.js","js/sync.js","js/ui.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png"];
 const CACHE = `kachka-${VERSION}`;
 
 self.addEventListener('install', (ev) => {

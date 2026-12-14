@@ -63,12 +63,12 @@ const through = async (bytes, stream) => new Uint8Array(await new Response(new B
 const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')).replace(/=+$/, '');
 
 // Первая буква кода: z — сжато, j — нет (старые телефоны без CompressionStream)
-export async function encode(snap, builtIn) {
+export async function encode(snap, builtIn, limit = CODE_LIMIT) {
   let code = '';
   for (const max of [Infinity, 80, 50, 30, 18, 10, 5, 1]) {
     const bytes = new TextEncoder().encode(pack(snap, builtIn, max));
     code = MARK + (globalThis.CompressionStream ? `z${base64(await through(bytes, new CompressionStream('deflate')))}` : `j${base64(bytes)}`);
-    if (code.length <= CODE_LIMIT) break;
+    if (code.length <= limit) break;
   }
   return code;
 }

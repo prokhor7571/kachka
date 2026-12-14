@@ -4,6 +4,7 @@ import test from 'node:test';
 import { EXERCISES, GROUPS, SEEDS, STARTER_PROGRAMS } from '../js/exercises.js';
 import * as L from '../js/logic.js';
 import * as S from '../js/share.js';
+import * as C from '../js/cloud.js';
 import { cycle, DEMOS, moment, MUSCLES } from '../js/demos.js';
 import { stamped } from '../tools/stamp.mjs';
 
@@ -181,6 +182,24 @@ test('три года тренировок влезают в одно сообщ
     for (const m of ['w', 'e1', 'r']) assert.equal(S.best(other, m)[m], S.best(e.sessions, m)[m]);
     assert.equal(L.localDate(other.at(-1).t), L.localDate(e.sessions.at(-1).t));
   }
+});
+
+test('облако видит только шифр, канал переживает пересылку и сохранение', async () => {
+  const { token, pass } = C.newChannel(), other = C.newChannel();
+  const sealed = await C.seal(token, 'Лёха жмёт 80');
+  assert.notEqual(sealed, await C.seal(token, 'Лёха жмёт 80'));
+  assert.equal(await C.unseal(token, sealed), 'Лёха жмёт 80');
+  await assert.rejects(C.unseal(other.token, sealed));
+  await assert.rejects(C.unseal(token, sealed.slice(0, 20) + (sealed[20] === 'A' ? 'B' : 'A') + sealed.slice(21)));
+  const snap = S.snapshot({ me: { id: 'me1', name: 'Я' }, workouts: [wk('a', T, [set(80, 8)])] }, asExercise(), T + DAY);
+  const text = `Моя статистика\n\n${C.channelLine(token)}\n${await S.encode(snap, builtIn)}`;
+  assert.equal(C.channelIn(text), token);
+  assert.equal((await S.decode(text)).name, 'Я');
+  assert.equal(C.channelIn('KACHKASYNC:коротко'), '');
+  const raw = { workouts: [], programs: [], me: { id: 'a', name: 'Я', auto: true, sync: { token, pass } }, friends: [{ ...snap, sync: token }, { ...snap, sync: '<b>' }] };
+  const data = L.cleanData(raw, GROUPS);
+  assert.deepEqual(data.me, raw.me);
+  assert.deepEqual(data.friends.map((f) => f.sync), [token, '']);
 });
 
 test('сравнение: свои упражнения сходятся по названию, при равном весе решают повторы', () => {

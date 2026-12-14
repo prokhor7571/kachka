@@ -55,4 +55,5 @@ export const exercise = (id) => allExercises().find((e) => e.id === id)
 // Цель по упражнению из программы, по которой идёт тренировка
 export const targetOf = (wk, exId) =>
   store.data.programs.find((p) => p.id === wk.programId)?.items.find((i) => i.exId === exId);
+export const builtIn = (id) => EXERCISES.some((e) => e.id === id);
 export const kindOf = (id) => exercise(id).kind;

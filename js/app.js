@@ -4,6 +4,7 @@ import { cleanData, fmt, plural } from './logic.js';
 import { exercise, isOurKey, kindOf, load, newId, onSaveError, save, saveActive, store, targetOf } from './store.js';
 import { ask, esc, icon, mount, sheet, toast } from './ui.js';
 import { editProgram, newSet, setText, workoutEditor } from './editor.js';
+import { sync } from './sync.js';
 import { keepAwake, shiftRest, startRest, stopRest, tick, unlockAudio } from './rest.js';
 import { lineChart } from './chart.js';
 import { ago, day, DAY, DM, kg, METRICS, signed, stat } from './format.js';
@@ -23,6 +24,9 @@ const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platfor
 
 const minutes = (wk) => Math.max(1, Math.round((wk.finishedAt - wk.startedAt) / 60e3));
 const setCount = (wk) => wk.items.reduce((n, i) => n + i.sets.filter((s) => s.done).length, 0);
+
+// Обмен с другом: при открытии, возвращении в приложение и после изменений в тренировках
+const exchange = (force = false) => sync({ force, onFresh: () => { if (tab === 'progress' && prefs.whose === 'friend' && !document.querySelector('dialog[open]')) render(); } });
 
 // ---------- Тренировка ----------
 const editor = workoutEditor({
@@ -203,7 +207,7 @@ function openWorkout(id) {
     async del() {
       if (!(await ask('Удалить тренировку?', 'Её подходы пропадут из графиков и рекордов. Вернуть не получится.', 'Удалить', { danger: true }))) return;
       store.data.workouts = store.data.workouts.filter((w) => w.id !== id);
-      save(); s.close(); render();
+      save(); s.close(); render(); exchange(true);
     },
   });
 }
@@ -229,7 +233,7 @@ function editWorkout(source, done) {
       clean.name = wk.name.trim() || source.name;
       clean.finishedAt = wk.finishedAt;
       store.data.workouts = store.data.workouts.map((w) => (w.id === wk.id ? clean : w)).sort((a, b) => a.startedAt - b.startedAt);
-      save(); s.close(); done();
+      save(); s.close(); done(); exchange(true);
     },
   });
 }
@@ -269,6 +273,7 @@ async function restore(file, close) {
   close();
   render();
   toast('Данные восстановлены');
+  exchange(true);
 }
 
 function settings() {
@@ -297,7 +302,7 @@ function settings() {
 const render = mount(main, () => screens[tab](), {
   ...editor.handlers,
   ...friendsHandlers(() => render()),
-  whose(el) { prefs.whose = el.dataset.id; render(); },
+  whose(el) { prefs.whose = el.dataset.id; render(); if (prefs.whose === 'friend') exchange(); },
   settings, backup,
   newProgram: () => editProgram(null, render),
   editProgram: (el) => editProgram(store.data.programs.find((p) => p.id === el.dataset.id), render),
@@ -314,6 +319,7 @@ const render = mount(main, () => screens[tab](), {
     store.data.workouts.push(result);
     if (!save()) { store.data.workouts.pop(); return; }
     endActive();
+    exchange(true);
     const records = L.recordsIn(result, store.data.workouts, kindOf);
     const names = [...new Set(result.items.filter((i) => i.sets.some((x) => records.has(x))).map((i) => exercise(i.exId).name))];
     const s = sheet('Тренировка записана', () => `${summary(result)}
@@ -377,7 +383,8 @@ restBox.addEventListener('click', (ev) => {
   tick(restBox);
 });
 setInterval(() => { elapsed(); tick(restBox); }, 500);
-document.addEventListener('visibilitychange', () => { keepAwake(); elapsed(); tick(restBox); });
+document.addEventListener('visibilitychange', () => { keepAwake(); elapsed(); tick(restBox); if (document.visibilityState === 'visible') exchange(); });
+addEventListener('online', () => exchange(true));
 addEventListener('resize', drawChart);
 main.addEventListener('toggle', (ev) => { if (ev.target.matches('.memo')) memoOpen = ev.target.open; }, true);
 addEventListener('storage', (ev) => { if (isOurKey(ev.key)) { load(); render(); } });
@@ -385,6 +392,7 @@ addEventListener('storage', (ev) => { if (isOurKey(ev.key)) { load(); render(); 
 keepAwake(!!store.active);
 tick(restBox);
 go('gym');
+exchange();
 
 // ---------- Офлайн и обновления ----------
 // На localhost офлайн-кэш выключен, чтобы видеть свежий код. Проверить его можно с ?sw в адресе

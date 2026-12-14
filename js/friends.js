@@ -1,12 +1,12 @@
 import { lineChart } from './chart.js';
-import { EXERCISES } from './exercises.js';
+import { channelIn, channelLine, CLOUD, newChannel } from './cloud.js';
 import { ago, day, DM, METRICS } from './format.js';
 import { fmt, plural } from './logic.js';
 import { best, compare, decode, encode, hasCode, leader, snapshot } from './share.js';
-import { allExercises, exercise, newId, save, store } from './store.js';
+import { allExercises, builtIn, exercise, newId, save, store } from './store.js';
+import { stopSync, sync } from './sync.js';
 import { ask, esc, sheet, toast } from './ui.js';
 
-const builtIn = (id) => EXERCISES.some((e) => e.id === id);
 const view = { friend: null, metric: 'w' };
 const current = () => store.data.friends.find((f) => f.id === view.friend) || store.data.friends[0];
 
@@ -15,6 +15,13 @@ const result = (kind, metric, s) => {
   if (kind === 'body') return `${fmt(s.r)} ${plural(s.r, 'раз', 'раза', 'раз')}`;
   return metric === 'w' ? `${fmt(s.w)} кг × ${s.wr}` : `${fmt(s.e1, 1)} кг`;
 };
+
+function freshness(friend) {
+  const when = `Данные друга: ${ago(friend.at)}.`;
+  if (!CLOUD) return `${when} Сами они не меняются: после новых тренировок обменяйтесь ещё раз.`;
+  if (!friend.sync) return `${when} Попроси друга ещё раз отправить статистику, и дальше она будет обновляться сама.`;
+  return `${when} Обновляются сами.${store.data.me?.sync ? '' : ' Чтобы и у друга обновлялись твои, отправь ему свою статистику.'}`;
+}
 
 function rowHtml(row, friend) {
   const metric = row.kind === 'weight' ? view.metric : 'r', win = leader(row, view.metric);
@@ -38,8 +45,8 @@ export function friendsScreen() {
   const list = store.data.friends;
   return `${list.length > 1 ? `<label class="field">Друг<select data-change="friend" data-key="friend">${list.map((f) => `<option value="${esc(f.id)}" ${f === friend ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
     <section class="card"><h3>Последние 30 дней</h3><div class="stats mon">${month('Ты', 'me', me.month)}${month(friend.name, 'friend', friend.month)}</div>
-      <p class="hint">Данные друга: ${ago(friend.at)}. Сами они не меняются: после новых тренировок обменяйтесь ещё раз.</p>
-      <div class="pair"><button class="btn" data-act="share">Отправить мою</button><button class="btn" data-act="paste">Обновить друга</button></div></section>
+      <p class="hint">${freshness(friend)}</p>
+      <div class="pair"><button class="btn" data-act="share">Отправить мою</button><button class="btn" data-act="paste">${friend.sync ? 'Добавить друга' : 'Обновить друга'}</button></div></section>
     <div class="h2row"><h2>Лучшие результаты</h2></div>
     ${both.length ? `<div class="seg" role="group" aria-label="Показатель">${METRICS.weight.slice(0, 2).map((m) => `<button data-act="versusMetric" data-id="${m.id}" data-key="vm${m.id}" aria-pressed="${m.id === view.metric}">${m.name}</button>`).join('')}</div>
       <p>Впереди в упражнениях: ты — <b>${mine}</b>, ${esc(friend.name)} — <b>${theirs}</b>${both.length - mine - theirs ? `, поровну — <b>${both.length - mine - theirs}</b>` : ''}</p>
@@ -75,7 +82,8 @@ function openVersus(id) {
 }
 
 function openShare(after) {
-  const me = store.data.me ?? { id: newId(), name: '' };
+  const me = structuredClone(store.data.me) ?? { id: newId(), name: '', auto: true, sync: null };
+  if (CLOUD && me.auto) me.sync ??= newChannel();
   let code = '', turn = 0;
   // Код готовим заранее: айфон разрешает «Поделиться» и копирование только сразу после нажатия
   const prepare = async () => {
@@ -84,19 +92,33 @@ function openShare(after) {
     const next = await encode(snapshot({ ...store.data, me }, exercise), builtIn);
     if (mine === turn) code = next;
   };
-  const message = () => `Моя статистика в «Качке». Скопируй сообщение целиком, открой в приложении «Прогресс» → «С другом» и нажми «Вставить».\n${location.origin}${location.pathname}\n\n${code}`;
+  const message = () => `Моя статистика в «Качке». Скопируй сообщение целиком, открой в приложении «Прогресс» → «С другом» и нажми «Вставить».${CLOUD && me.sync ? ' Дальше она будет обновляться сама.' : ''}\n${location.origin}${location.pathname}\n\n${CLOUD && me.sync ? `${channelLine(me.sync.token)}\n` : ''}${code}`;
   const ready = () => {
     me.name = me.name.trim();
     if (!me.name) { toast('Напиши имя, чтобы друг понял, чья это статистика'); s.dlg.querySelector('input').focus(); return false; }
     if (!code) { toast('Секунду, готовлю сообщение'); return false; }
     store.data.me = me;
-    return save();
+    if (!save()) return false;
+    sync({ force: true, onFresh: after });
+    return true;
   };
   const copy = () => navigator.clipboard.writeText(message()).then(() => { s.close(); toast('Скопировано. Вставь в чат с другом'); }, () => toast('Не удалось скопировать'));
   const s = sheet('Отправить другу', () => `<label class="field">Как тебя подписать<input data-input="name" maxlength="24" autocomplete="off" value="${esc(me.name)}" placeholder="Имя"></label>
     <p class="hint">В сообщении будут имя, результаты по упражнениям и число тренировок. Вес тела и заметки не отправляются.</p>
+    ${CLOUD ? `<label class="line">Обновлять у друга автоматически<input type="checkbox" class="switch" data-change="auto" ${me.auto ? 'checked' : ''}></label>
+      <p class="hint">${me.auto ? 'Копия статистики будет лежать в облаке Google в зашифрованном виде. Открыть её сможет только тот, у кого есть твоё сообщение.' : 'Друг увидит только то, что есть в этом сообщении.'}</p>` : ''}
     <div class="stack">${navigator.share ? '<button class="btn primary" data-act="send">Отправить</button>' : ''}<button class="btn ${navigator.share ? '' : 'primary'}" data-act="copy">Скопировать</button></div>`, {
     name(el) { me.name = el.value; prepare(); },
+    async auto(el) {
+      if (!el.checked && store.data.me?.sync) {
+        try { await stopSync(); } catch { el.checked = true; return toast('Не вышло стереть копию из облака. Проверь интернет и попробуй ещё раз'); }
+        toast('Автообмен выключен, копия стёрта из облака');
+      }
+      me.auto = el.checked;
+      me.sync = me.auto ? newChannel() : null;
+      if (store.data.me) { store.data.me.auto = me.auto; save(); }
+      s.render();
+    },
     send() { if (ready()) navigator.share({ text: message() }).then(s.close, (e) => { if (e.name !== 'AbortError') copy(); }); },
     copy() { if (ready()) copy(); },
   }, { small: true, onClose: after });
@@ -110,9 +132,11 @@ async function accept(text) {
   if (friend.id === store.data.me?.id) return 'Это твоя статистика. Нужно сообщение от друга';
   const old = store.data.friends, known = old.find((f) => f.id === friend.id);
   if (known?.at > friend.at) return 'Это старое сообщение: у тебя уже есть данные новее';
+  friend.sync = channelIn(text) || known?.sync || '';
   store.data.friends = known ? old.map((f) => (f === known ? friend : f)) : [...old, friend];
   if (!save()) { store.data.friends = old; return 'Не удалось сохранить'; }
   view.friend = friend.id;
+  sync({ force: true });
   return null;
 }
 
@@ -139,7 +163,7 @@ export const friendsHandlers = (render) => ({
   versusMetric(el) { view.metric = el.dataset.id; render(); },
   async dropFriend() {
     const friend = current();
-    if (!(await ask('Убрать друга?', `Статистика «${friend.name}» удалится с этого телефона. Её можно будет прислать снова.`, 'Убрать', { danger: true }))) return;
+    if (!(await ask('Убрать друга?', `Статистика «${friend.name}» удалится с этого телефона. Её можно будет прислать снова.${store.data.me?.sync ? ' Твоя у друга останется; выключить автообмен можно в «Отправить мою».' : ''}`, 'Убрать', { danger: true }))) return;
     store.data.friends = store.data.friends.filter((f) => f !== friend);
     save(); render();
   },

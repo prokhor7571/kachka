@@ -197,12 +197,19 @@ export function cleanWorkout(w) {
   };
 }
 
+const isToken = (x) => typeof x === 'string' && /^[A-Za-z0-9+/]{64}$/.test(x);
+function cleanMe(me) {
+  if (!isObj(me) || !str(me.id, 60) || !str(me.name, 24)) return null;
+  const { sync } = me;
+  return { id: me.id, name: me.name, auto: me.auto !== false, sync: isObj(sync) && isToken(sync.token) && str(sync.pass, 32) ? { token: sync.token, pass: sync.pass } : null };
+}
+
 // Статистика друга: приходит от другого человека, поэтому проверяем каждое поле
 export function cleanFriend(f) {
   if (!isObj(f) || !str(f.id, 60) || !str(f.name, 24) || !num(f.at, 1) || !Array.isArray(f.ex)) return null;
   const n = (x, max = 9999) => (num(x, 0, max) ? x : 0);
   return {
-    id: f.id, name: f.name, at: f.at, month: { n: Math.round(n(f.month?.n)), vol: n(f.month?.vol, 1e8) },
+    id: f.id, name: f.name, at: f.at, sync: isToken(f.sync) ? f.sync : '', month: { n: Math.round(n(f.month?.n)), vol: n(f.month?.vol, 1e8) },
     ex: arr(f.ex).slice(0, 300).filter((e) => str(e.id, 60)).map((e) => ({
       id: e.id, name: str(e.name) ? e.name : '', kind: ['weight', 'body', 'time'].includes(e.kind) ? e.kind : 'weight',
       sessions: arr(e.sessions).slice(-2000).filter((s) => num(s.t, 1)).map((s) => ({
@@ -242,7 +249,7 @@ export function cleanData(raw, groups) {
       sound: s.sound !== false, awake: s.awake !== false,
     },
     seeds: Array.isArray(raw.seeds) ? raw.seeds.filter((x) => str(x)) : [],
-    me: isObj(raw.me) && str(raw.me.id, 60) && str(raw.me.name, 24) ? { id: raw.me.id, name: raw.me.name } : null,
+    me: cleanMe(raw.me),
     friends: arr(raw.friends).map(cleanFriend).filter(Boolean),
     lastBackup: num(raw.lastBackup) ? raw.lastBackup : 0,
   };
