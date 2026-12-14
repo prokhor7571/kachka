@@ -1,0 +1,146 @@
+import { lineChart } from './chart.js';
+import { EXERCISES } from './exercises.js';
+import { ago, day, DM, METRICS } from './format.js';
+import { fmt, plural } from './logic.js';
+import { best, compare, decode, encode, hasCode, leader, snapshot } from './share.js';
+import { allExercises, exercise, newId, save, store } from './store.js';
+import { ask, esc, sheet, toast } from './ui.js';
+
+const builtIn = (id) => EXERCISES.some((e) => e.id === id);
+const view = { friend: null, metric: 'w' };
+const current = () => store.data.friends.find((f) => f.id === view.friend) || store.data.friends[0];
+
+const result = (kind, metric, s) => {
+  if (kind === 'time') return `${fmt(s.r)} с`;
+  if (kind === 'body') return `${fmt(s.r)} ${plural(s.r, 'раз', 'раза', 'раз')}`;
+  return metric === 'w' ? `${fmt(s.w)} кг × ${s.wr}` : `${fmt(s.e1, 1)} кг`;
+};
+
+function rowHtml(row, friend) {
+  const metric = row.kind === 'weight' ? view.metric : 'r', win = leader(row, view.metric);
+  const a = best(row.me, metric), b = best(row.friend, metric), max = Math.max(a[metric], b[metric]) || 1;
+  const bar = (cls, name, s, top) => `<span class="vs ${cls}"><span class="who">${esc(name)}</span>
+    <span class="track"><i style="width: ${Math.max(1, (s[metric] / max) * 100).toFixed(1)}%"></i></span><span class="${top ? 'top-one' : ''}">${result(row.kind, metric, s)}</span></span>`;
+  return `<button class="versus" data-act="versus" data-id="${esc(row.id)}"><b>${esc(row.name)}</b>${bar('me', 'Ты', a, win > 0)}${bar('friend', friend.name, b, win < 0)}</button>`;
+}
+
+const month = (name, cls, m) => `<div><span class="legend ${cls}">${esc(name)}</span><b>${m.n}</b><small>${plural(m.n, 'тренировка', 'тренировки', 'тренировок')}, ${fmt(m.vol, 0)} кг</small></div>`;
+
+export function friendsScreen() {
+  const friend = current();
+  if (!friend) {
+    return `<section class="card start"><h2>Сравни себя с другом</h2>
+      <ol><li>Отправь другу свою статистику сообщением.</li><li>Он вставит её в своей «Качке» и пришлёт тебе свою.</li><li>Скопируй его сообщение целиком и вставь здесь.</li></ol>
+      <button class="btn primary" data-act="share">Отправить мою статистику</button><button class="btn" data-act="paste">Вставить от друга</button></section>`;
+  }
+  const me = snapshot(store.data, exercise), { both, onlyFriend } = compare(me, friend, allExercises());
+  const wins = both.map((r) => leader(r, view.metric)), mine = wins.filter((w) => w > 0).length, theirs = wins.filter((w) => w < 0).length;
+  const list = store.data.friends;
+  return `${list.length > 1 ? `<label class="field">Друг<select data-change="friend" data-key="friend">${list.map((f) => `<option value="${esc(f.id)}" ${f === friend ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>` : ''}
+    <section class="card"><h3>Последние 30 дней</h3><div class="stats mon">${month('Ты', 'me', me.month)}${month(friend.name, 'friend', friend.month)}</div>
+      <p class="hint">Данные друга: ${ago(friend.at)}. Сами они не меняются: после новых тренировок обменяйтесь ещё раз.</p>
+      <div class="pair"><button class="btn" data-act="share">Отправить мою</button><button class="btn" data-act="paste">Обновить друга</button></div></section>
+    <div class="h2row"><h2>Лучшие результаты</h2></div>
+    ${both.length ? `<div class="seg" role="group" aria-label="Показатель">${METRICS.weight.slice(0, 2).map((m) => `<button data-act="versusMetric" data-id="${m.id}" data-key="vm${m.id}" aria-pressed="${m.id === view.metric}">${m.name}</button>`).join('')}</div>
+      <p>Впереди в упражнениях: ты — <b>${mine}</b>, ${esc(friend.name)} — <b>${theirs}</b>${both.length - mine - theirs ? `, поровну — <b>${both.length - mine - theirs}</b>` : ''}</p>
+      <p class="hint">Нажми на упражнение, чтобы увидеть график.</p>
+      <section class="card list">${both.map((r) => rowHtml(r, friend)).join('')}</section>
+      <p class="hint">${view.metric === 'e1' ? `${METRICS.weight[1].hint} ` : ''}Тренажёры в разных залах отличаются, поэтому честнее всего сравнивать штангу и гантели.</p>`
+    : '<p class="empty">Общих упражнений пока нет. Они появятся, когда вы оба запишете подходы в одном и том же упражнении.</p>'}
+    ${onlyFriend.length ? `<p class="hint">Есть только у друга: ${onlyFriend.map(esc).join(', ')}.</p>` : ''}
+    <button class="btn danger quiet" data-act="dropFriend">Убрать друга</button>`;
+}
+
+function openVersus(id) {
+  const friend = current();
+  const row = compare(snapshot(store.data, exercise), friend, allExercises()).both.find((r) => r.id === id);
+  const metrics = METRICS[row.kind];
+  let metric = metrics.find((m) => m.id === view.metric) || metrics[0];
+  const draw = (root) => lineChart(root.querySelector('.chart'), [
+    { name: 'Ты', cls: 'me', points: row.me.map((s) => ({ t: s.t, v: s[metric.id] })) },
+    { name: friend.name, cls: 'friend', points: row.friend.map((s) => ({ t: s.t, v: s[metric.id] })) },
+  ], { label: `${row.name}, ${metric.name}`, format: metric.format });
+  const cell = (name, cls, sessions) => {
+    const top = best(sessions, metric.id);
+    return `<div><span class="legend ${cls}">${esc(name)}</span><b>${metric.format(top[metric.id])}</b><small>${day(top.t, DM)}</small></div>`;
+  };
+  const s = sheet(row.name, () => `<div class="seg" role="group" aria-label="Показатель">${metrics.map((m) => `<button data-act="pick" data-id="${m.id}" data-key="p${m.id}" aria-pressed="${m === metric}">${m.name}</button>`).join('')}</div>
+    <div class="stats">${cell('Ты', 'me', row.me)}${cell(friend.name, 'friend', row.friend)}</div><div class="chart"></div>
+    ${metric.hint ? `<p class="hint">${metric.hint}</p>` : ''}`, {
+    pick(el) { metric = metrics.find((m) => m.id === el.dataset.id); s.render(); },
+    rendered: draw,
+  }, { onClose: () => removeEventListener('resize', redraw) });
+  const redraw = () => draw(s.dlg);
+  addEventListener('resize', redraw);
+}
+
+function openShare(after) {
+  const me = store.data.me ?? { id: newId(), name: '' };
+  let code = '', turn = 0;
+  // Код готовим заранее: айфон разрешает «Поделиться» и копирование только сразу после нажатия
+  const prepare = async () => {
+    const mine = ++turn;
+    code = '';
+    const next = await encode(snapshot({ ...store.data, me }, exercise), builtIn);
+    if (mine === turn) code = next;
+  };
+  const message = () => `Моя статистика в «Качке». Скопируй сообщение целиком, открой в приложении «Прогресс» → «С другом» и нажми «Вставить».\n${location.origin}${location.pathname}\n\n${code}`;
+  const ready = () => {
+    me.name = me.name.trim();
+    if (!me.name) { toast('Напиши имя, чтобы друг понял, чья это статистика'); s.dlg.querySelector('input').focus(); return false; }
+    if (!code) { toast('Секунду, готовлю сообщение'); return false; }
+    store.data.me = me;
+    return save();
+  };
+  const copy = () => navigator.clipboard.writeText(message()).then(() => { s.close(); toast('Скопировано. Вставь в чат с другом'); }, () => toast('Не удалось скопировать'));
+  const s = sheet('Отправить другу', () => `<label class="field">Как тебя подписать<input data-input="name" maxlength="24" autocomplete="off" value="${esc(me.name)}" placeholder="Имя"></label>
+    <p class="hint">В сообщении будут имя, результаты по упражнениям и число тренировок. Вес тела и заметки не отправляются.</p>
+    <div class="stack">${navigator.share ? '<button class="btn primary" data-act="send">Отправить</button>' : ''}<button class="btn ${navigator.share ? '' : 'primary'}" data-act="copy">Скопировать</button></div>`, {
+    name(el) { me.name = el.value; prepare(); },
+    send() { if (ready()) navigator.share({ text: message() }).then(s.close, (e) => { if (e.name !== 'AbortError') copy(); }); },
+    copy() { if (ready()) copy(); },
+  }, { small: true, onClose: after });
+  prepare();
+}
+
+async function accept(text) {
+  if (!hasCode(text)) return 'Здесь нет статистики. Скопируй сообщение друга целиком';
+  const friend = await decode(text);
+  if (!friend) return 'Сообщение скопировано не до конца. Попробуй ещё раз';
+  if (friend.id === store.data.me?.id) return 'Это твоя статистика. Нужно сообщение от друга';
+  const old = store.data.friends, known = old.find((f) => f.id === friend.id);
+  if (known?.at > friend.at) return 'Это старое сообщение: у тебя уже есть данные новее';
+  store.data.friends = known ? old.map((f) => (f === known ? friend : f)) : [...old, friend];
+  if (!save()) { store.data.friends = old; return 'Не удалось сохранить'; }
+  view.friend = friend.id;
+  return null;
+}
+
+function openPaste(after) {
+  const take = async (text) => {
+    const problem = await accept(text);
+    if (problem) return toast(problem);
+    s.close();
+    toast(`Готово: ${current().name}`);
+  };
+  const s = sheet('Статистика друга', () => `<p>Скопируй сообщение друга целиком и нажми кнопку.</p>
+    ${navigator.clipboard?.readText ? '<button class="btn primary" data-act="clip">Вставить</button>' : ''}
+    <label class="field">Или вставь сообщение сюда<textarea data-input="typed" rows="3" autocomplete="off" spellcheck="false"></textarea></label>`, {
+    clip() { navigator.clipboard.readText().then(take, () => toast('Телефон не дал прочитать буфер. Вставь сообщение в поле')); },
+    typed(el) { if (hasCode(el.value)) take(el.value); },
+  }, { small: true, onClose: after });
+}
+
+export const friendsHandlers = (render) => ({
+  share: () => openShare(render),
+  paste: () => openPaste(render),
+  friend(el) { view.friend = el.value; render(); },
+  versus: (el) => openVersus(el.dataset.id),
+  versusMetric(el) { view.metric = el.dataset.id; render(); },
+  async dropFriend() {
+    const friend = current();
+    if (!(await ask('Убрать друга?', `Статистика «${friend.name}» удалится с этого телефона. Её можно будет прислать снова.`, 'Убрать', { danger: true }))) return;
+    store.data.friends = store.data.friends.filter((f) => f !== friend);
+    save(); render();
+  },
+});

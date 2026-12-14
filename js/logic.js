@@ -197,6 +197,21 @@ export function cleanWorkout(w) {
   };
 }
 
+// Статистика друга: приходит от другого человека, поэтому проверяем каждое поле
+export function cleanFriend(f) {
+  if (!isObj(f) || !str(f.id, 60) || !str(f.name, 24) || !num(f.at, 1) || !Array.isArray(f.ex)) return null;
+  const n = (x, max = 9999) => (num(x, 0, max) ? x : 0);
+  return {
+    id: f.id, name: f.name, at: f.at, month: { n: Math.round(n(f.month?.n)), vol: n(f.month?.vol, 1e8) },
+    ex: arr(f.ex).slice(0, 300).filter((e) => str(e.id, 60)).map((e) => ({
+      id: e.id, name: str(e.name) ? e.name : '', kind: ['weight', 'body', 'time'].includes(e.kind) ? e.kind : 'weight',
+      sessions: arr(e.sessions).slice(-2000).filter((s) => num(s.t, 1)).map((s) => ({
+        t: s.t, w: n(s.w), wr: n(s.wr), e1: n(s.e1, 1e6), vol: n(s.vol, 1e8), r: n(s.r), reps: n(s.reps, 1e6),
+      })).sort((a, b) => a.t - b.t),
+    })).filter((e) => e.sessions.length),
+  };
+}
+
 export const DEFAULT_SETTINGS = { rest: 120, barKg: 20, sound: true, awake: true };
 
 export function cleanData(raw, groups) {
@@ -227,6 +242,8 @@ export function cleanData(raw, groups) {
       sound: s.sound !== false, awake: s.awake !== false,
     },
     seeds: Array.isArray(raw.seeds) ? raw.seeds.filter((x) => str(x)) : [],
+    me: isObj(raw.me) && str(raw.me.id, 60) && str(raw.me.name, 24) ? { id: raw.me.id, name: raw.me.name } : null,
+    friends: arr(raw.friends).map(cleanFriend).filter(Boolean),
     lastBackup: num(raw.lastBackup) ? raw.lastBackup : 0,
   };
 }

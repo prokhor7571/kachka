@@ -3,6 +3,7 @@
   color-scheme: light dark;
   --bg: #eceff1; --card: #fff; --field: #f1f4f6; --ink: #14181b; --dim: #57616a; --line: #d8dee2;
   --accent: #1b59c8; --on-accent: #fff; --tint: #e3ecfb;
+  --me: #1b59c8; --friend: #d9660a;
   --gold: #f3bd16; --on-gold: #2d2200; --bad: #b9232e; --bad-tint: #fbe7e8;
   --p25: #d02b35; --p20: #2462cf; --p15: #f0b90b; --p10: #23934c; --p5: #fff; --p2: #343b41; --p1: #a3adb5; --plate-edge: #7d8891;
   --gap: 12px; --tabs: 58px;
@@ -12,6 +13,7 @@
   :root {
     --bg: #0f1214; --card: #1a1f23; --field: #252b30; --ink: #f0f3f5; --dim: #9ba6ae; --line: #2e353b;
     --accent: #7ba7f7; --on-accent: #0a1730; --tint: #1c2b45;
+    --me: #5f93f2; --friend: #e0772a;
     --bad: #ff8b91; --bad-tint: #3a1e21; --p2: #5a646c; --plate-edge: #a3adb5;
   }
 }
@@ -178,6 +180,28 @@ main > h2 { margin-top: 10px; }
 .list .round { margin: -8px -12px -8px -6px; }
 .weigh { display: grid; grid-template-columns: 1fr 1.3fr; gap: 12px; }
 .weigh .btn { grid-column: 1 / -1; }
+
+/* Сравнение с другом */
+.me { --tone: var(--me); }
+.friend { --tone: var(--friend); }
+.line.me, .line.friend { stroke: var(--tone); }
+.dot.me, .dot.friend { fill: var(--tone); }
+.legend { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.legend::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--tone); }
+.start { display: grid; gap: 12px; }
+.start ol { padding-left: 22px; }
+.start li + li { margin-top: 6px; }
+.start .btn:not(.primary), .pair .btn { background: var(--field); }
+.mon { margin-top: 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.pair .btn { padding: 8px; }
+.list .versus { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 0; }
+.list .versus > b { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.list .vs { display: grid; grid-template-columns: 64px minmax(0, 1fr) 100px; align-items: center; gap: 10px; flex: none; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.vs .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.list .vs > span:last-child { color: var(--ink); text-align: right; white-space: nowrap; }
+.vs .top-one { font-weight: 750; }
+.track i { display: block; height: 10px; border-radius: 0 4px 4px 0; background: var(--tone); }
 
 /* Техника */
 .stage { position: relative; display: grid; justify-items: center; width: 100%; border-radius: 14px; }

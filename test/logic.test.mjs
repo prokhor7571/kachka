@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { EXERCISES, GROUPS, SEEDS, STARTER_PROGRAMS } from '../js/exercises.js';
 import * as L from '../js/logic.js';
+import * as S from '../js/share.js';
 import { cycle, DEMOS, moment, MUSCLES } from '../js/demos.js';
 import { stamped } from '../tools/stamp.mjs';
 
@@ -138,6 +139,59 @@ test('анимации: есть для всей программы, мышцы 
     }
     assert.ok(moment(d, 0).k === 0 && moment(d, d.phases[0][0] + 0.1).k === 1 && moment(d, cycle(d) - 0.01).k === 0, id);
   }
+});
+
+const asExercise = (custom = []) => (id) => [...EXERCISES, ...custom].find((e) => e.id === id) || { id, name: '?', kind: 'weight' };
+const builtIn = (id) => EXERCISES.some((e) => e.id === id);
+
+test('статистика доходит до друга через сообщение', async () => {
+  const custom = [{ id: 'zzz', name: 'Тяга Йейтса', group: 'back', kind: 'weight', bar: true }];
+  const data = { me: { id: 'me1', name: 'Лёха "х" <b>' }, workouts: [wk('a', T, [set(200, 1, { warm: true }), set(80, 8), set(80, 6), set(70, 12)]), wk('b', T + 2 * DAY, [set(60, 10)], 'zzz')] };
+  const snap = S.snapshot(data, asExercise(custom), T + 3 * DAY);
+  const code = await S.encode(snap, builtIn);
+  assert.doesNotMatch(code, /[_*~`|]/, 'мессенджер не должен принять код за разметку');
+  for (const text of [code, `Привет!\nhttps://x.y/\n\n${code}\n\nлови`, code.replace(/(.{60})/g, '$1\n')]) {
+    const got = await S.decode(text);
+    assert.equal(got.name, data.me.name);
+    assert.deepEqual(got.month, { n: 2, vol: 80 * 8 + 80 * 6 + 70 * 12 + 600 });
+    const bench = got.ex.find((e) => e.id === 'bench').sessions[0];
+    assert.equal(L.localDate(bench.t), L.localDate(T));
+    assert.deepEqual([bench.w, bench.wr, bench.r, bench.reps], [80, 8, 12, 26]);
+    assert.equal(got.ex.find((e) => e.id === 'zzz').name, 'Тяга Йейтса');
+    assert.deepEqual(L.cleanFriend(JSON.parse(JSON.stringify(got))), got);
+  }
+  for (const bad of ['', 'привет', code.slice(0, -12), 'KACHKA1:zAAAA', 'KACHKA1:jbnVsbA', null]) assert.equal(await S.decode(bad), null, String(bad));
+});
+
+test('три года тренировок влезают в одно сообщение, рекорды не теряются', async () => {
+  const items = SEEDS[0].programs.map((p) => p.items.map((i) => i.exId));
+  let seed = 7;
+  const rnd = (n) => (seed = (seed * 16807) % 2147483647) % n;
+  const workouts = Array.from({ length: 470 }, (_, n) => ({
+    id: `w${n}`, name: 'x', startedAt: T + Math.floor(n * 7 / 3) * DAY, finishedAt: T + Math.floor(n * 7 / 3) * DAY + H,
+    items: items[n % items.length].map((exId, k) => ({ exId, sets: Array.from({ length: 3 }, () => set(20 + k * 10 + Math.floor(n / 20) * 2.5 + rnd(3) * 2.5, 6 + rnd(6))) })),
+  }));
+  const snap = S.snapshot({ me: { id: 'm', name: 'Я' }, workouts }, asExercise(), T + 1100 * DAY);
+  const code = await S.encode(snap, builtIn);
+  assert.ok(code.length <= S.CODE_LIMIT, `знаков: ${code.length}`);
+  const got = await S.decode(code);
+  assert.equal(got.ex.length, snap.ex.length);
+  for (const e of snap.ex) {
+    const other = got.ex.find((x) => x.id === e.id).sessions;
+    for (const m of ['w', 'e1', 'r']) assert.equal(S.best(other, m)[m], S.best(e.sessions, m)[m]);
+    assert.equal(L.localDate(other.at(-1).t), L.localDate(e.sessions.at(-1).t));
+  }
+});
+
+test('сравнение: свои упражнения сходятся по названию, при равном весе решают повторы', () => {
+  const s = (w, wr, t = T) => ({ t, w, wr, e1: L.e1rm(w, wr), vol: w * wr, r: wr, reps: wr });
+  const ex = (id, name, kind, ...sessions) => ({ id, name, kind, sessions });
+  const me = { ex: [ex('bench', 'Жим', 'weight', s(80, 8)), ex('mine', 'Тяга Йейтса', 'weight', s(60, 8)), ex('plank', '', 'time', s(0, 60))] };
+  const friend = { ex: [ex('bench', '', 'weight', s(80, 5)), ex('his', 'тяга йейтса ', 'weight', s(70, 8)), ex('plank', '', 'time', s(0, 60)), ex('squat', '', 'weight', s(100, 5)), ex('future', '', 'weight', s(1, 1))] };
+  const known = [...EXERCISES, { id: 'mine', name: 'Тяга Йейтса', kind: 'weight' }];
+  const { both, onlyFriend } = S.compare(me, friend, known);
+  assert.deepEqual(Object.fromEntries(both.map((r) => [r.id, S.leader(r, 'w')])), { bench: 1, mine: -1, plank: 0 });
+  assert.deepEqual(onlyFriend, [EXERCISES.find((e) => e.id === 'squat').name]);
 });
 
 test('sw.js соответствует файлам (иначе запусти npm run stamp)', () => {

@@ -6,11 +6,12 @@ import { ask, esc, icon, mount, sheet, toast } from './ui.js';
 import { editProgram, newSet, setText, workoutEditor } from './editor.js';
 import { keepAwake, shiftRest, startRest, stopRest, tick, unlockAudio } from './rest.js';
 import { lineChart } from './chart.js';
+import { ago, day, DAY, DM, kg, METRICS, signed, stat } from './format.js';
+import { friendsHandlers, friendsScreen } from './friends.js';
 
 const main = document.getElementById('main');
 const tabs = document.getElementById('tabs');
 const restBox = document.getElementById('rest');
-const DAY = 864e5;
 let tab = 'gym';
 let memoOpen = false;
 
@@ -20,18 +21,8 @@ load();
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-const day = (t, opts = { weekday: 'short', day: 'numeric', month: 'long' }) => {
-  const year = new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
-  return new Date(t).toLocaleDateString('ru-RU', { ...opts, ...year });
-};
-const DM = { day: 'numeric', month: 'long' };
-const ago = (t) => {
-  const n = Math.round((L.dateToTime(L.localDate()) - L.dateToTime(L.localDate(t))) / DAY);
-  return n <= 0 ? 'сегодня' : n === 1 ? 'вчера' : `${n} ${plural(n, 'день', 'дня', 'дней')} назад`;
-};
 const minutes = (wk) => Math.max(1, Math.round((wk.finishedAt - wk.startedAt) / 60e3));
 const setCount = (wk) => wk.items.reduce((n, i) => n + i.sets.filter((s) => s.done).length, 0);
-const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n), 1)}`;
 
 // ---------- Тренировка ----------
 const editor = workoutEditor({
@@ -75,8 +66,6 @@ function notices() {
   return '';
 }
 
-const stat = (label, value, small) => `<div><span>${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ''}</div>`;
-
 const screens = {
   gym() {
     const wk = store.active;
@@ -117,12 +106,15 @@ const screens = {
   },
 
   progress() {
+    const head = `<header class="top"><h1>Прогресс</h1></header>
+      <div class="seg" role="group" aria-label="Чей прогресс">${[['me', 'Мой'], ['friend', 'С другом']].map(([id, name]) => `<button data-act="whose" data-id="${id}" data-key="wh${id}" aria-pressed="${prefs.whose === id}">${name}</button>`).join('')}</div>`;
+    if (prefs.whose === 'friend') return head + friendsScreen();
     const ids = trainedIds();
-    if (!ids.length) return '<header class="top"><h1>Прогресс</h1></header><p class="empty">После первой тренировки здесь появятся графики и рекорды по каждому упражнению.</p>';
+    if (!ids.length) return `${head}<p class="empty">После первой тренировки здесь появятся графики и рекорды по каждому упражнению.</p>`;
     const { ex, metric, metrics, points, sessions } = progressData(ids);
     const best = points.reduce((a, b) => (b.v > a.v ? b : a), points[0]);
     const diff = points.length > 1 ? points.at(-1).v - points[0].v : null;
-    return `<header class="top"><h1>Прогресс</h1></header>
+    return `${head}
       <label class="field">Упражнение<select data-change="exercise" data-key="ex">${ids.map((id) => `<option value="${esc(id)}" ${id === ex.id ? 'selected' : ''}>${esc(exercise(id).name)}</option>`).join('')}</select></label>
       <div class="seg" role="group" aria-label="Показатель">${metrics.map((m) => `<button data-act="metric" data-id="${m.id}" data-key="me${m.id}" aria-pressed="${m.id === metric.id}">${m.name}</button>`).join('')}</div>
       <section class="card">
@@ -152,29 +144,12 @@ const screens = {
 };
 
 // ---------- Прогресс ----------
-const prefs = { exId: null, metric: null, range: 'all', bodyRange: 'all' };
+const prefs = { whose: 'me', exId: null, metric: null, range: 'all', bodyRange: 'all' };
 const RANGES = { 90: '3 месяца', 365: 'Год', all: 'Всё время' };
 const inRange = (points, range) => (range === 'all' ? points : points.filter((p) => p.t >= Date.now() - range * DAY));
 const bodyPoints = () => inRange(store.data.body.map((b) => ({ t: L.dateToTime(b.date), v: b.kg })), prefs.bodyRange);
 const rangeButtons = (key) => `<div class="seg" role="group" aria-label="Период">${['90', '365', 'all'].map((id) =>
   `<button data-act="range" data-for="${key}" data-id="${id}" data-key="ra${id}" aria-pressed="${prefs[key] === id}">${RANGES[id]}</button>`).join('')}</div>`;
-
-const kg = (v, delta) => `${delta ? signed(v) : fmt(v, 1)} кг`;
-const times = (v, delta) => (delta ? signed(v) : fmt(v, 0));
-const seconds = (v, delta) => `${times(v, delta)} с`;
-const METRICS = {
-  weight: [
-    { id: 'w', name: 'Вес', format: kg },
-    { id: 'e1', name: '1ПМ', format: kg, hint: '1ПМ — примерный максимум на один раз. Считается по формуле Эпли из веса и повторов, точнее всего до 10 повторов.' },
-    { id: 'vol', name: 'Объём', format: (v, d) => `${d ? signed(Math.round(v)) : fmt(v, 0)} кг`, hint: 'Объём — сумма «вес × повторы» по всем рабочим подходам за тренировку.' },
-  ],
-  body: [
-    { id: 'r', name: 'За подход', format: times },
-    { id: 'reps', name: 'За тренировку', format: times },
-    { id: 'w', name: 'Доп. вес', format: kg },
-  ],
-  time: [{ id: 'r', name: 'За подход', format: seconds }, { id: 'reps', name: 'За тренировку', format: seconds }],
-};
 
 function trainedIds() {
   const ids = new Set();
@@ -191,9 +166,9 @@ function progressData(ids) {
 function drawChart() {
   const host = document.getElementById('chart');
   if (!host) return;
-  if (tab === 'body') return lineChart(host, bodyPoints(), { label: 'Вес тела', format: kg });
+  if (tab === 'body') return lineChart(host, [{ points: bodyPoints() }], { label: 'Вес тела', format: kg });
   const { ex, metric, points } = progressData(trainedIds());
-  lineChart(host, points, { label: `${ex.name}, ${metric.name}`, format: metric.format });
+  lineChart(host, [{ points }], { label: `${ex.name}, ${metric.name}`, format: metric.format });
 }
 
 // ---------- Просмотр и правка старой тренировки ----------
@@ -321,6 +296,8 @@ function settings() {
 // ---------- Общие обработчики ----------
 const render = mount(main, () => screens[tab](), {
   ...editor.handlers,
+  ...friendsHandlers(() => render()),
+  whose(el) { prefs.whose = el.dataset.id; render(); },
   settings, backup,
   newProgram: () => editProgram(null, render),
   editProgram: (el) => editProgram(store.data.programs.find((p) => p.id === el.dataset.id), render),
