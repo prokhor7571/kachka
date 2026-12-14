@@ -1,9 +1,11 @@
 // Обмен статистикой с другом через обычное сообщение. Без DOM: проверяет test/logic.test.mjs
-import { cleanFriend, dateToTime, localDate, sessionsOf, workoutVolume } from './logic.js';
+import { cleanFriend, dateToTime, localDate, sessionsOf, workoutVolume, workSets } from './logic.js';
 
 const DAY = 864e5;
 const MARK = 'KACHKA1:';
 export const CODE_LIMIT = 3600; // сообщение в Telegram — до 4096 знаков, остаток уходит на пояснение
+
+const LOG = 40; // сколько последних тренировок друг видит целиком
 
 const round = (n) => Math.round(n * 10) / 10;
 const toDay = (t) => { const [y, m, d] = localDate(t).split('-').map(Number); return Date.UTC(y, m - 1, d) / DAY; };
@@ -26,6 +28,11 @@ export function snapshot(data, exerciseOf, now = Date.now()) {
         })),
       };
     }).filter((e) => e.sessions.length),
+    // Последние тренировки целиком, от новых к старым
+    log: data.workouts.toSorted((a, b) => b.startedAt - a.startedAt).map((w) => ({
+      t: w.startedAt, name: w.name,
+      items: w.items.map((i) => ({ id: i.exId, sets: workSets(i).map((s) => ({ w: s.w || 0, r: s.r || 0 })) })).filter((i) => i.sets.length),
+    })).filter((w) => w.items.length).slice(0, LOG),
   };
 }
 
@@ -42,16 +49,29 @@ export function thin(sessions, max) {
 
 // Числа лежат столбцами, даты — разницей в днях: так сжимается в несколько раз лучше
 const FIELDS = ['w', 'wr', 'e1', 'vol', 'r', 'reps'];
-function pack(snap, builtIn, max) {
+// Тренировки едут отдельной строкой с пустым id: старые версии «Качки» её просто пропускают.
+// Упражнение в них — номер строки в общем списке, подходы — пары «вес, повторы»
+function packLog(snap, count) {
+  const row = new Map(snap.ex.map((e, i) => [e.id, i])), list = snap.log.slice(0, count);
+  return ['', 0, 0, [], list.map((w, i) => [toDay(i ? list[i - 1].t : 0) - toDay(w.t), w.name, ...w.items.map((x) => [row.get(x.id), ...x.sets.flatMap((s) => [s.w, s.r])])])];
+}
+function unpackLog(list, ex) {
+  let day = toDay(0);
+  return list.map(([back, name, ...items]) => ({
+    t: fromDay(day -= back), name,
+    items: items.map(([row, ...n]) => ({ id: ex[row][0], sets: n.flatMap((w, i) => (i % 2 ? [] : [{ w, r: n[i + 1] }])) })),
+  }));
+}
+function pack(snap, builtIn, max, count) {
   return JSON.stringify([snap.id, snap.name, snap.at, snap.month.n, snap.month.vol, ...snap.ex.map((e) => {
     const list = thin(e.sessions, max), days = list.map((s) => toDay(s.t));
     return [e.id, builtIn(e.id) ? 0 : e.name, e.kind, days.map((d, i) => d - (days[i - 1] ?? 0)), ...FIELDS.map((f) => list.map((s) => s[f]))];
-  })]);
+  }), packLog(snap, count)]);
 }
 function unpack(text) {
-  const [id, name, at, n, vol, ...ex] = JSON.parse(text);
+  const [id, name, at, n, vol, ...rows] = JSON.parse(text), ex = rows.filter((r) => r[0]), log = rows.find((r) => r[0] === '');
   return cleanFriend({
-    id, name, at, month: { n, vol },
+    id, name, at, month: { n, vol }, log: log && unpackLog(log[4], ex),
     ex: ex.map(([exId, exName, kind, days, ...cols]) => {
       let day = 0;
       return { id: exId, name: exName || '', kind, sessions: days.map((d, i) => ({ t: fromDay(day += d), ...Object.fromEntries(FIELDS.map((f, c) => [f, cols[c][i]])) })) };
@@ -65,8 +85,8 @@ const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).
 // Первая буква кода: z — сжато, j — нет (старые телефоны без CompressionStream)
 export async function encode(snap, builtIn, limit = CODE_LIMIT) {
   let code = '';
-  for (const max of [Infinity, 80, 50, 30, 18, 10, 5, 1]) {
-    const bytes = new TextEncoder().encode(pack(snap, builtIn, max));
+  for (const [max, count] of [[Infinity, LOG], [80, 30], [50, 20], [30, 12], [18, 10], [10, 8], [5, 5], [1, 2], [1, 0]]) {
+    const bytes = new TextEncoder().encode(pack(snap, builtIn, max, count));
     code = MARK + (globalThis.CompressionStream ? `z${base64(await through(bytes, new CompressionStream('deflate')))}` : `j${base64(bytes)}`);
     if (code.length <= limit) break;
   }

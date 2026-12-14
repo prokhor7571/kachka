@@ -216,6 +216,11 @@ export function cleanFriend(f) {
         t: s.t, w: n(s.w), wr: n(s.wr), e1: n(s.e1, 1e6), vol: n(s.vol, 1e8), r: n(s.r), reps: n(s.reps, 1e6),
       })).sort((a, b) => a.t - b.t),
     })).filter((e) => e.sessions.length),
+    // null — у друга старая версия, которая тренировки ещё не присылала
+    log: Array.isArray(f.log) ? arr(f.log).slice(0, 60).filter((w) => num(w.t, 1)).map((w) => ({
+      t: w.t, name: str(w.name) ? w.name : 'Тренировка',
+      items: arr(w.items).slice(0, 60).filter((i) => str(i.id, 60)).map((i) => ({ id: i.id, sets: arr(i.sets).slice(0, 60).map((s) => ({ w: n(s.w), r: n(s.r) })) })),
+    })) : null,
   };
 }
 

@@ -159,6 +159,10 @@ test('статистика доходит до друга через сообщ�
     assert.equal(L.localDate(bench.t), L.localDate(T));
     assert.deepEqual([bench.w, bench.wr, bench.r, bench.reps], [80, 8, 12, 26]);
     assert.equal(got.ex.find((e) => e.id === 'zzz').name, 'Тяга Йейтса');
+    assert.deepEqual(got.log.map((w) => [L.localDate(w.t), w.name, w.items]), [
+      [L.localDate(T + 2 * DAY), 'b', [{ id: 'zzz', sets: [{ w: 60, r: 10 }] }]],
+      [L.localDate(T), 'a', [{ id: 'bench', sets: [{ w: 80, r: 8 }, { w: 80, r: 6 }, { w: 70, r: 12 }] }]],
+    ]);
     assert.deepEqual(L.cleanFriend(JSON.parse(JSON.stringify(got))), got);
   }
   for (const bad of ['', 'привет', code.slice(0, -12), 'KACHKA1:zAAAA', 'KACHKA1:jbnVsbA', null]) assert.equal(await S.decode(bad), null, String(bad));
@@ -176,6 +180,10 @@ test('три года тренировок влезают в одно сообщ
   const code = await S.encode(snap, builtIn);
   assert.ok(code.length <= S.CODE_LIMIT, `знаков: ${code.length}`);
   const got = await S.decode(code);
+  assert.ok(got.log.length >= 5, `тренировок в сообщении: ${got.log.length}`);
+  const cloud = await S.encode(snap, builtIn, 12000), days = (await S.decode(cloud)).log;
+  assert.ok(cloud.length <= 12000 && days.length >= 20, `тренировок в облаке: ${days.length}`);
+  days.forEach((w, i) => assert.deepEqual([L.localDate(w.t), w.name, w.items], [L.localDate(snap.log[i].t), snap.log[i].name, snap.log[i].items]));
   assert.equal(got.ex.length, snap.ex.length);
   for (const e of snap.ex) {
     const other = got.ex.find((x) => x.id === e.id).sessions;

@@ -24,8 +24,11 @@ async function push(now) {
 async function pull(friend) {
   const text = await download(friend.sync), fresh = text && await decode(text);
   const at = store.data.friends.findIndex((f) => f.id === friend.id); // за время запроса друга могли убрать
-  if (!fresh || at < 0 || fresh.id !== friend.id || fresh.at <= store.data.friends[at].at) return false;
-  store.data.friends[at] = cleanFriend({ ...fresh, sync: store.data.friends[at].sync });
+  if (!fresh || at < 0 || fresh.id !== friend.id) return false;
+  const old = store.data.friends[at];
+  // То же самое берём повторно, только если старая версия «Качки» не сохранила из него тренировки
+  if (fresh.at < old.at || (fresh.at === old.at && (old.log || !fresh.log))) return false;
+  store.data.friends[at] = cleanFriend({ ...fresh, sync: old.sync });
   return true;
 }
 
